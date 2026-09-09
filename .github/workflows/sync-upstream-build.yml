@@ -33,7 +33,7 @@ jobs:
       upstream_sha: ${{ steps.sync.outputs.upstream_sha }}
     steps:
       - name: Check out fork
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ env.FORK_BRANCH }}
           fetch-depth: 0
@@ -68,13 +68,13 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Check out synchronized fork
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ env.FORK_BRANCH }}
           fetch-depth: 0
 
       - name: Set up .NET 8 SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.x
 
@@ -94,7 +94,7 @@ jobs:
           Get-Item -LiteralPath $dll | Select-Object FullName, Length, LastWriteTimeUtc
 
       - name: Upload HsMod.dll
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: HsMod-${{ needs.sync.outputs.upstream_sha }}
           path: HsMod/Release/HsMod.dll
