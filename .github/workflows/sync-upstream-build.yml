@@ -11,6 +11,11 @@ on:
         required: false
         type: boolean
         default: false
+      send_test_email:
+        description: Send a test email even when upstream has no new commits
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -104,7 +109,7 @@ jobs:
   notify:
     name: Send update email
     needs: [sync, build]
-    if: ${{ always() && needs.sync.outputs.changed == 'true' }}
+    if: ${{ always() && (needs.sync.outputs.changed == 'true' || (github.event_name == 'workflow_dispatch' && inputs.send_test_email)) }}
     runs-on: ubuntu-latest
     steps:
       - name: Check email configuration
@@ -132,12 +137,13 @@ jobs:
           server_port: ${{ secrets.SMTP_PORT }}
           username: ${{ secrets.SMTP_USERNAME }}
           password: ${{ secrets.SMTP_PASSWORD }}
-          subject: "[HsMod] Upstream update detected and build ${{ needs.build.result }}"
+          subject: "[HsMod] Upstream monitor notification (build: ${{ needs.build.result }})"
           to: ${{ secrets.MAIL_TO }}
           from: "HsMod Updater <${{ secrets.SMTP_USERNAME }}>"
           body: |
-            HsMod upstream has changed.
+            This is an automated HsMod upstream monitor notification.
 
+            Upstream changed: ${{ needs.sync.outputs.changed }}
             Upstream commit: ${{ needs.sync.outputs.upstream_sha }}
             Build result: ${{ needs.build.result }}
             Fork: ${{ github.server_url }}/${{ github.repository }}
