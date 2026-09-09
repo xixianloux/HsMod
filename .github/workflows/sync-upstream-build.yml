@@ -100,3 +100,45 @@ jobs:
           path: HsMod/Release/HsMod.dll
           if-no-files-found: error
           retention-days: 30
+
+  notify:
+    name: Send update email
+    needs: [sync, build]
+    if: ${{ always() && needs.sync.outputs.changed == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check email configuration
+        id: mail_config
+        shell: bash
+        env:
+          SMTP_SERVER: ${{ secrets.SMTP_SERVER }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+        run: |
+          if [[ -n "${SMTP_SERVER}" && -n "${SMTP_PORT}" && -n "${SMTP_USERNAME}" && -n "${SMTP_PASSWORD}" && -n "${MAIL_TO}" ]]; then
+            echo "configured=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "configured=false" >> "${GITHUB_OUTPUT}"
+            echo "::warning::Email notification is not configured. Add the SMTP_SERVER, SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD, and MAIL_TO repository secrets."
+          fi
+
+      - name: Send upstream update email
+        if: ${{ steps.mail_config.outputs.configured == 'true' }}
+        uses: dawidd6/action-send-mail@ca8dbb4d4f91ca7f75e7f2feea5339e76ce70c90 # v20
+        with:
+          server_address: ${{ secrets.SMTP_SERVER }}
+          server_port: ${{ secrets.SMTP_PORT }}
+          username: ${{ secrets.SMTP_USERNAME }}
+          password: ${{ secrets.SMTP_PASSWORD }}
+          subject: "[HsMod] Upstream update detected and build ${{ needs.build.result }}"
+          to: ${{ secrets.MAIL_TO }}
+          from: "HsMod Updater <${{ secrets.SMTP_USERNAME }}>"
+          body: |
+            HsMod upstream has changed.
+
+            Upstream commit: ${{ needs.sync.outputs.upstream_sha }}
+            Build result: ${{ needs.build.result }}
+            Fork: ${{ github.server_url }}/${{ github.repository }}
+            Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
