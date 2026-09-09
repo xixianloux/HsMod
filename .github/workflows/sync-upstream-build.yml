@@ -1,0 +1,102 @@
+name: Sync upstream and build
+
+on:
+  schedule:
+    # GitHub Actions uses UTC. 00:17 UTC is 08:17 in Asia/Shanghai.
+    - cron: "17 0 * * *"
+  workflow_dispatch:
+    inputs:
+      force_build:
+        description: Build even when upstream has no new commits
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream-build
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPOSITORY: Pik-4/HsMod
+  UPSTREAM_BRANCH: bepinex5
+  FORK_BRANCH: bepinex5
+
+jobs:
+  sync:
+    name: Check and sync upstream
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.sync.outputs.changed }}
+      upstream_sha: ${{ steps.sync.outputs.upstream_sha }}
+    steps:
+      - name: Check out fork
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.FORK_BRANCH }}
+          fetch-depth: 0
+
+      - name: Merge upstream when it changed
+        id: sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "https://github.com/${UPSTREAM_REPOSITORY}.git"
+          git fetch --no-tags upstream "${UPSTREAM_BRANCH}"
+
+          upstream_sha="$(git rev-parse "upstream/${UPSTREAM_BRANCH}")"
+          echo "upstream_sha=${upstream_sha}" >> "${GITHUB_OUTPUT}"
+
+          if git merge-base --is-ancestor "upstream/${UPSTREAM_BRANCH}" HEAD; then
+            echo "changed=false" >> "${GITHUB_OUTPUT}"
+            echo "Fork already contains upstream commit ${upstream_sha}."
+            exit 0
+          fi
+
+          git merge --no-edit "upstream/${UPSTREAM_BRANCH}"
+          git push origin "HEAD:${FORK_BRANCH}"
+          echo "changed=true" >> "${GITHUB_OUTPUT}"
+
+  build:
+    name: Build HsMod.dll
+    needs: sync
+    if: ${{ needs.sync.outputs.changed == 'true' || (github.event_name == 'workflow_dispatch' && inputs.force_build) }}
+    runs-on: windows-latest
+    steps:
+      - name: Check out synchronized fork
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.FORK_BRANCH }}
+          fetch-depth: 0
+
+      - name: Set up .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.x
+
+      - name: Restore dependencies
+        run: dotnet restore --locked-mode
+
+      - name: Build release DLL
+        run: dotnet build --configuration Release --no-restore
+
+      - name: Verify build output
+        shell: pwsh
+        run: |
+          $dll = Join-Path $env:GITHUB_WORKSPACE "HsMod\Release\HsMod.dll"
+          if (-not (Test-Path -LiteralPath $dll)) {
+            throw "Build output not found: $dll"
+          }
+          Get-Item -LiteralPath $dll | Select-Object FullName, Length, LastWriteTimeUtc
+
+      - name: Upload HsMod.dll
+        uses: actions/upload-artifact@v4
+        with:
+          name: HsMod-${{ needs.sync.outputs.upstream_sha }}
+          path: HsMod/Release/HsMod.dll
+          if-no-files-found: error
+          retention-days: 30
