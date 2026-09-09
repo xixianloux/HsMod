@@ -2,8 +2,8 @@ name: Sync upstream and build
 
 on:
   schedule:
-    # GitHub Actions uses UTC. 00:17 UTC is 08:17 in Asia/Shanghai.
-    - cron: "17 0 * * *"
+    # Check every two hours, at 17 minutes past the hour.
+    - cron: "17 */2 * * *"
   workflow_dispatch:
     inputs:
       force_build:
